@@ -399,15 +399,8 @@ a{color:inherit}
 .dist-line{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px}
 .dist-chip{display:inline-flex;align-items:center;gap:4px;padding:5px 8px;border-radius:9px;background:#F8FAFC;border:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--ink2);white-space:nowrap}
 .dist-chip b{font-weight:850;color:var(--ink)}
-.lodging-btn{
-  margin-left:auto;height:32px;padding:0 10px;border-radius:999px;border:1.5px solid var(--ink);
-  background:#fff;color:var(--ink);font-size:11px;font-weight:800;white-space:nowrap;
-  transition:transform .12s ease,background .16s ease,color .16s ease;
-}
-.lodging-btn:active{transform:scale(.96)}
-.lodging-btn.is-on{background:var(--ink);color:#fff}
-.lodging-note{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;font-weight:650;color:var(--muted)}
-.lodging-reset{border:0;background:transparent;padding:0 2px;color:var(--muted);font-size:11px;font-weight:750;text-decoration:underline;text-underline-offset:2px}
+.lodging-note{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:1px;font-size:11px;font-weight:650;color:var(--muted)}
+.lodging-change{border:0;background:transparent;padding:0 2px;color:#1D4ED8;font-size:11px;font-weight:800;text-decoration:underline;text-underline-offset:2px}
 
 .ride-line{
   display:flex;align-items:flex-start;gap:7px;padding:9px 11px;border-radius:12px;
@@ -1832,7 +1825,10 @@ a{color:inherit}
       riseOnHover: true
     });
     marker._pid = p.id;
-    marker.on('click', function () { selectPlace(p.id, { fromRoute: false, fly: true, burstEl: marker.getElement(), burstColor: PIN_COLOR[p.c] }); });
+    marker.on('click', function () {
+      if (state.pickHome) { pickHomeAt(p.lat, p.lon); return; }
+      selectPlace(p.id, { fromRoute: false, fly: true, burstEl: marker.getElement(), burstColor: PIN_COLOR[p.c] });
+    });
     if (!L.Browser.mobile && window.matchMedia && window.matchMedia('(hover: hover)').matches) {
       marker.bindTooltip(
         '<span>' + esc(p.n) + '</span><span class="tc">' + esc(p.cat) + '</span>',
@@ -1857,13 +1853,19 @@ a{color:inherit}
     });
   }
 
+  /* 숙소가 장소 핀과 같은 좌표(지도에서 그 핀을 찍은 경우)면 그 장소 핀을 숙소 핀보다 위에 올려
+     숙소 핀에 가려 장소를 다시 누를 수 없는 문제를 막는다 */
+  function isAtHome(p) {
+    return !!(state.lodging && state.lodging.custom) &&
+      Math.abs(p.lat - state.lodging.lat) < 2e-4 && Math.abs(p.lon - state.lodging.lon) < 2e-4;
+  }
   function syncSelectionUI() {
     PLACES.forEach(function (p) {
       const m = markers[p.id];
       const sel = state.selectedId === p.id && !state.activeRouteId;
       const el = m.getElement();
       if (el) el.classList.toggle('is-selected', sel);
-      m.setZIndexOffset(sel ? 1500 : 0);
+      m.setZIndexOffset(sel ? 1850 : (isAtHome(p) ? 1750 : 0));
     });
     Object.keys(routeMarkers).forEach(function (id) {
       const m = routeMarkers[id];
@@ -1894,6 +1896,7 @@ a{color:inherit}
         permanent: true, direction: 'top', offset: [0, 0], className: 'lodging-tip', opacity: 1, interactive: false
       });
       lodgingMarker.on('click', function () {
+        if (state.pickHome) { pickHomeAt(state.lodging.lat, state.lodging.lon); return; }
         miniBurst(lodgingMarker.getElement(), '#E11D48');
         openHomeSheet();
       });
@@ -2523,7 +2526,6 @@ a{color:inherit}
   function renderPlaceSheet(p) {
     const st = getStatusInfo(p);
     const specs = getSpecs(p);
-    const isLodging = state.lodging.custom && state.lodging.id === p.id;
     const distLodging = distFromLodging(p);
     const distUser = distFromUser(p);
     const baseKm = distUser != null ? distUser : distLodging;
@@ -2642,13 +2644,8 @@ a{color:inherit}
           '<div class="dist-line">' +
             '<span class="dist-chip" id="homeDistChip">🏠 숙소에서 <b>' + fmtKm(distLodging) + '</b> · 🚗 그랩 <b>' + fmtMan(grabHomeVnd) + '</b></span>' +
             (distUser != null ? '<span class="dist-chip">📍 내 위치에서 <b>' + fmtKm(distUser) + '</b></span>' : '') +
-            '<button class="lodging-btn' + (isLodging ? ' is-on' : '') + '" type="button" data-action="set-lodging">' +
-              (isLodging ? '🏠 숙소로 고정됨' : '🏠 내 숙소로 고정') +
-            '</button>' +
           '</div>' +
-          (state.lodging.custom
-            ? '<div class="lodging-note">현재 숙소 기준: <b>' + esc(state.lodging.name) + '</b> <button class="lodging-reset" type="button" data-action="reset-lodging">기본(벤탄)으로</button></div>'
-            : '') +
+          '<div class="lodging-note" id="lodgingNote">현재 숙소: <b>' + esc(state.lodging.name) + '</b> · <button class="lodging-change" type="button" data-action="open-home">숙소 변경</button></div>' +
           '<div class="ride-line">' +
             '<span aria-hidden="true">🚗</span>' +
             '<span class="txt"><b>약 ' + driveMin + '분 · 그랩 약 ' + fmtMan(grabVnd) + ' (약 ' + fmtKrw(grabKrw) + ')</b><span class="est-tag">추정</span>' +
@@ -3020,11 +3017,14 @@ a{color:inherit}
     if (state.sheetMode === 'peek') renderPeek();
   }
 
-  function setLodgingFromPlace(id) {
-    const p = BY_ID[id];
-    if (!p) return;
-    setHome({ id: p.id, name: p.n, addr: p.ad || '', lat: p.lat, lon: p.lon, source: 'place' });
-    showToast('🏠 내 숙소로 고정! ' + p.n + ' 기준으로 거리·그랩비 재계산', 2800);
+  /* 📍 지도에서 찍기(핀 클릭 포함) → 좌표를 숙소로 즉시 저장 + 설정창 자동 닫힘 */
+  function pickHomeAt(lat, lon) {
+    lat = Number(lat); lon = Number(lon);
+    cancelPickHome();
+    setHome({ id: null, name: '지도에서 찍은 위치', addr: lat.toFixed(5) + ', ' + lon.toFixed(5), lat: lat, lon: lon, source: 'pick' });
+    miniBurst(lodgingMarker && lodgingMarker.getElement ? lodgingMarker.getElement() : els.map, '#E11D48');
+    closeSheet();
+    showToast('🏠 숙소 고정 완료! 이 위치 기준으로 거리·그랩비 재계산 완료', 2600);
   }
   function resetLodging() {
     setHome({ id: null, name: DEFAULT_LODGING.name, addr: '', lat: DEFAULT_LODGING.lat, lon: DEFAULT_LODGING.lon, source: 'default' });
@@ -3061,6 +3061,7 @@ a{color:inherit}
     }
     updateLodgingMarker();
     paintHomeChip();
+    syncSelectionUI();
     CUSTOM_ROUTE = null;
     if (state.activeRouteId) {
       const r = getRoute(state.activeRouteId);
@@ -3222,6 +3223,13 @@ a{color:inherit}
     renderPeek();
     syncMetrics();
   }
+  function closeSheet() {
+    state.selectedId = null;
+    state.placeFromRoute = false;
+    syncSelectionUI();
+    renderPeek();
+    syncMetrics();
+  }
   function onSheetClose() {
     if (state.sheetMode === 'place' && state.placeFromRoute && state.activeRouteId) {
       openRouteDetail(state.activeRouteId);
@@ -3340,7 +3348,10 @@ a{color:inherit}
         keyboard: true
       });
       mk._pid = p.id;
-      mk.on('click', function () { openPlaceFromRoute(p.id, mk.getElement()); });
+      mk.on('click', function () {
+        if (state.pickHome) { pickHomeAt(p.lat, p.lon); return; }
+        openPlaceFromRoute(p.id, mk.getElement());
+      });
       if (!L.Browser.mobile && window.matchMedia && window.matchMedia('(hover: hover)').matches) {
         mk.bindTooltip(
           '<span>' + (i + 1) + '. ' + esc(p.n) + '</span><span class="tc">' + esc(s.time) + '</span>',
@@ -3582,8 +3593,6 @@ a{color:inherit}
     if (action === 'close-sheet') { onSheetClose(); }
     else if (action === 'star') { toggleFlag(state.selectedId, 'star', act); }
     else if (action === 'visited') { toggleFlag(state.selectedId, 'visited', act); }
-    else if (action === 'set-lodging') { setLodgingFromPlace(state.selectedId); }
-    else if (action === 'reset-lodging') { resetLodging(); }
     else if (action === 'focus') {
       const p = BY_ID[state.selectedId];
       if (p) flyToPoint(p.lat, p.lon, Math.min(16, Math.max(map.getZoom(), 15)), true);
@@ -3607,16 +3616,22 @@ a{color:inherit}
     else if (action === 'grab-coupons') { miniBurst(act, '#F59E0B'); openCouponModal(); }
     else if (action === 'home-preset') {
       const pr = HOME_PRESETS.find(function (x) { return x.id === act.getAttribute('data-preset'); });
-      if (pr) { setHome({ id: pr.id, name: pr.name, addr: pr.sub, lat: pr.lat, lon: pr.lon, source: 'preset' }); miniBurst(act, '#E11D48'); showToast('🏠 숙소 고정: ' + pr.name + ' · 거리·그랩비 재계산 완료', 2400); }
+      if (pr) {
+        miniBurst(act, '#E11D48');
+        setHome({ id: pr.id, name: pr.name, addr: pr.sub, lat: pr.lat, lon: pr.lon, source: 'preset' });
+        closeSheet();
+        showToast('🏠 숙소 고정 완료! ' + pr.name + ' · 거리·그랩비 재계산 완료', 2600);
+      }
     }
     else if (action === 'home-pick-result') {
       const nm = act.getAttribute('data-name') || '검색한 숙소';
       const ad = act.getAttribute('data-addr') || '';
       const lat = parseFloat(act.getAttribute('data-lat')), lon = parseFloat(act.getAttribute('data-lon'));
       if (isFinite(lat) && isFinite(lon)) {
-        setHome({ id: null, name: nm, addr: ad, lat: lat, lon: lon, source: 'search' });
         miniBurst(act, '#E11D48');
-        showToast('🏠 숙소 고정: ' + truncName(nm, 22) + ' · 거리·그랩비 재계산 완료', 2600);
+        setHome({ id: null, name: nm, addr: ad, lat: lat, lon: lon, source: 'search' });
+        closeSheet();
+        showToast('🏠 숙소 고정 완료! ' + truncName(nm, 22) + ' · 거리·그랩비 재계산 완료', 2600);
       }
     }
     else if (action === 'pick-home-map') { startPickHome(); }
@@ -3655,10 +3670,7 @@ a{color:inherit}
   map.on('click', function (e) {
     if (state.pickHome) {
       const ll = e.latlng;
-      cancelPickHome();
-      setHome({ id: null, name: '지도에서 찍은 위치', addr: ll.lat.toFixed(5) + ', ' + ll.lng.toFixed(5), lat: ll.lat, lon: ll.lng, source: 'pick' });
-      miniBurst(lodgingMarker && lodgingMarker.getElement ? lodgingMarker.getElement() : els.map, '#E11D48');
-      showToast('🏠 이 위치를 내 숙소로 고정! 거리·그랩비 재계산 완료', 2600);
+      pickHomeAt(ll.lat, ll.lng);
       return;
     }
     if (state.sheetMode !== 'peek') collapseToPeek();
