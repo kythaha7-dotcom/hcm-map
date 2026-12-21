@@ -2056,15 +2056,15 @@ a{color:inherit}
     const canvas = box.querySelector('.cel-canvas');
     if (!canvas || !canvas.getContext) return;
     const rcan = box.querySelector('.cel-ribbon-layer');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);   /* 모바일 60fps 목표: 캔버스 픽셀 1.5x로 제한 */
     const W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     let rctx = null;
     if (rcan && rcan.getContext) {
       rcan.width = canvas.width; rcan.height = canvas.height;
-      rctx = rcan.getContext('2d');
+      rctx = rcan.getContext('2d', { alpha: true, desynchronized: true });
       rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     const rnd = function (a, b) { return a + Math.random() * (b - a); };
@@ -2113,7 +2113,7 @@ a{color:inherit}
           x: x, y: y, vx: vx, vy: vy, w: w, h: h, color: col,
           rot: rnd(0, Math.PI * 2), vr: rnd(-0.24, 0.24),
           rx: rnd(0, Math.PI * 2), vrx: rnd(0.09, 0.24),
-          sway: rnd(0.5, 1.7), phase: rnd(0, 6.28)
+          sway: rnd(0.5, 1.7), phase: rnd(0, 6.28), grad: null
         });
       }
     }
@@ -2125,7 +2125,7 @@ a{color:inherit}
         { at: 900, x: W * 0.5, y: H * 0.115, n: 86, pal: palMax[4], power: 1.25 },
         { at: 1290, x: W * 0.5, y: H * 0.12, n: 46, pal: palMax[3], power: 1.5 }
       );
-      addRibbons(44, true, ribbonColors);
+      addRibbons(36, true, ribbonColors);
     } else {
       shots.push({ at: 70, x: W * 0.5, y: H * 0.085, n: 22, pal: palMid[0], power: 0.6 });
       addRibbons(24, true, ribbonMid);
@@ -2185,7 +2185,7 @@ a{color:inherit}
         ctx.globalAlpha = 1;
         if (p >= 1) {
           burst(r.shot.x, r.shot.y, r.shot.n, r.shot.pal, r.shot.power);
-          if (level === 'max' && r.shot.at === 900) addRibbons(48, false, ribbonColors);
+          if (level === 'max' && r.shot.at === 900) addRibbons(38, false, ribbonColors);
           rockets.splice(i, 1);
         }
       }
@@ -2245,11 +2245,14 @@ a{color:inherit}
           rctx.translate(r.x, r.y);
           rctx.rotate(r.rot);
           rctx.scale(1, sy);
-          const gl = rctx.createLinearGradient(-r.w / 2, 0, r.w / 2, 0);
-          gl.addColorStop(0, r.color);
-          gl.addColorStop(0.5, '#FFFFFF');
-          gl.addColorStop(1, r.color);
-          rctx.fillStyle = gl;
+          if (!r.grad) {
+            const gl = rctx.createLinearGradient(-r.w / 2, 0, r.w / 2, 0);
+            gl.addColorStop(0, r.color);
+            gl.addColorStop(0.5, '#FFFFFF');
+            gl.addColorStop(1, r.color);
+            r.grad = gl;
+          }
+          rctx.fillStyle = r.grad;
           rctx.fillRect(-r.w / 2, -r.h / 2, r.w, r.h);
           rctx.fillStyle = 'rgba(255,255,255,.38)';
           rctx.fillRect(-r.w / 2, -r.h / 2, r.w * 0.26, r.h);
